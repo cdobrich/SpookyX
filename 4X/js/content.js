@@ -64,12 +64,16 @@
             FourX.Cache.init();
             FourX.UI.init();
             FourX.Posts.init();
+            FourX.Gallery.init(); // Initialize the new Gallery module
             
             // Add message listener for extension communication
             chrome.runtime.onMessage.addListener(FourX.handleMessage);
             
             // Apply user settings
             FourX.applySettings();
+
+            // Add global hotkey listener
+            document.addEventListener('keydown', FourX.handleHotkeys);
             
             // Mark as initialized
             FourX.state.initialized = true;
@@ -107,6 +111,24 @@
                 return false;
         }
     };
+
+    /**
+     * Handle global hotkeys
+     */
+    FourX.handleHotkeys = function(event) {
+        // Ignore hotkeys if an input field is focused
+        if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA') {
+            return;
+        }
+
+        switch (event.key) {
+            case 'g':
+                event.preventDefault(); // Prevent default browser action
+                FourX.Gallery.toggleGallery();
+                break;
+            // Add other hotkeys here if needed
+        }
+    };
     
     /**
      * Apply all user settings
@@ -127,7 +149,7 @@
         }
         
         // Apply other visual settings
-        FourX.UI.applyStyles();
+        // FourX.UI.applyStyles(); // This function does not exist in ui.js
         
         // Apply post processing settings
         if (FourX.Settings.get('postProcessing.enableHighlighting')) {
@@ -144,4 +166,4 @@
     } else {
         FourX.init();
     }
-})(); 
+})();

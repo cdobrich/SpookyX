@@ -74,6 +74,8 @@
         "js/modules/posts.js",
         "js/modules/ui.js",
         "js/modules/observer.js",
+        "js/modules/dom.js",
+        "js/modules/gallery.js",
         "js/content.js"
       ],
       "css": ["css/main.css"],
@@ -90,4 +92,4 @@
     "service_worker": "js/background.js"
   },
   "options_page": "options.html"
-} 
+}
