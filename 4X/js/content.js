@@ -66,14 +66,13 @@
             FourX.Posts.init();
             FourX.Gallery.init(); // Initialize the new Gallery module
             
-            // Add message listener for extension communication
-            chrome.runtime.onMessage.addListener(FourX.handleMessage);
+            // Add message listener for extension communication (if still needed for other purposes)
+            // chrome.runtime.onMessage.addListener(FourX.handleMessage); 
             
             // Apply user settings
             FourX.applySettings();
 
-            // Add global hotkey listener
-            document.addEventListener('keydown', FourX.handleHotkeys);
+            // Hotkey listener will be handled by the main SpookyX.user.js script's 'shortcut' object
             
             // Mark as initialized
             FourX.state.initialized = true;
@@ -85,7 +84,7 @@
     };
     
     /**
-     * Handle messages from popup and background script
+     * Handle messages from popup and background script (if still needed for other purposes)
      */
     FourX.handleMessage = function(message, sender, sendResponse) {
         FourX.debug("Received message:", message);
@@ -112,24 +111,8 @@
         }
     };
 
-    /**
-     * Handle global hotkeys
-     */
-    FourX.handleHotkeys = function(event) {
-        // Ignore hotkeys if an input field is focused
-        if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA') {
-            return;
-        }
+    // Removed FourX.handleHotkeys as it will be handled by the main SpookyX.user.js script
 
-        switch (event.key) {
-            case 'g':
-                event.preventDefault(); // Prevent default browser action
-                FourX.Gallery.toggleGallery();
-                break;
-            // Add other hotkeys here if needed
-        }
-    };
-    
     /**
      * Apply all user settings
      */
@@ -147,9 +130,6 @@
         } else {
             document.body.classList.remove('compact-mode');
         }
-        
-        // Apply other visual settings
-        // FourX.UI.applyStyles(); // This function does not exist in ui.js
         
         // Apply post processing settings
         if (FourX.Settings.get('postProcessing.enableHighlighting')) {

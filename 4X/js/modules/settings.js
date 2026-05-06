@@ -32,10 +32,7 @@
     requestTimeout: 15, // seconds
     maxRetries: 3,
     batchSize: 5,
-    batchDelay: 500,
-    
-    // UserScript specific settings (will be handled by GM_ functions)
-    yourPosts: [] // Moved here for GM_storage
+    batchDelay: 500
   };
   
   // Settings module
@@ -43,42 +40,38 @@
     // Current settings
     current: { ...defaultSettings },
     
-    /**
-     * Load settings from storage (GM_getValue for Tampermonkey)
-     */
+    // Load settings from storage
     load: function() {
       return new Promise((resolve, reject) => {
         try {
-          // Use GM_getValue for Tampermonkey compatibility
-          const storedSettings = GM_getValue('settings', null);
+          // Use localStorage for Tampermonkey compatibility
+          const storedSettings = localStorage.getItem('fourxSettings'); 
           if (storedSettings) {
-            this.current = { ...defaultSettings, ...storedSettings };
-            this.logDebug('Settings loaded');
+            this.current = { ...defaultSettings, ...JSON.parse(storedSettings) };
+            this.logDebug('Settings loaded from localStorage');
           } else {
             this.current = { ...defaultSettings };
-            this.logDebug('No saved settings found, using defaults');
+            this.logDebug('No saved settings found in localStorage, using defaults');
           }
           resolve(this.current);
         } catch (error) {
-          console.error('Error loading settings:', error);
+          console.error('Error loading settings from localStorage:', error);
           this.current = { ...defaultSettings };
           reject(error);
         }
       });
     },
     
-    /**
-     * Save settings to storage (GM_setValue for Tampermonkey)
-     */
+    // Save settings to storage
     save: function() {
       return new Promise((resolve, reject) => {
         try {
-          // Use GM_setValue for Tampermonkey compatibility
-          GM_setValue('settings', this.current);
-          this.logDebug('Settings saved');
+          // Use localStorage for Tampermonkey compatibility
+          localStorage.setItem('fourxSettings', JSON.stringify(this.current));
+          this.logDebug('Settings saved to localStorage');
           resolve(true);
         } catch (error) {
-          console.error('Error saving settings:', error);
+          console.error('Error saving settings to localStorage:', error);
           reject(error);
         }
       });
@@ -93,36 +86,6 @@
     // Get all settings
     getAll: function() {
       return { ...this.current };
-    },
-    
-    // Get a specific setting
-    get: function(key) {
-      // Support dot notation for nested settings (e.g., 'appearance.darkMode')
-      const keys = key.split('.');
-      let value = this.current;
-      for (const k of keys) {
-        if (value && typeof value === 'object' && k in value) {
-          value = value[k];
-        } else {
-          return undefined; // Or a default value if preferred
-        }
-      }
-      return value;
-    },
-
-    // Set a specific setting
-    set: function(key, value) {
-      const keys = key.split('.');
-      let target = this.current;
-      for (let i = 0; i < keys.length - 1; i++) {
-        const k = keys[i];
-        if (!(k in target) || typeof target[k] !== 'object') {
-          target[k] = {};
-        }
-        target = target[k];
-      }
-      target[keys[keys.length - 1]] = value;
-      return this.save();
     },
     
     // Reset settings to defaults

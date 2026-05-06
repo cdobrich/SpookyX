@@ -1,105 +1,150 @@
 #!/bin/bash
 
-# Build script for 4X Tampermonkey User Script
+# This script builds a Tampermonkey-compatible .user.js file by integrating
+# the modular 4X code into the existing SpookyX.user.js structure.
 
-OUTPUT_DIR="dist"
-OUTPUT_FILE="$OUTPUT_DIR/4X.user.js"
-TEMP_DIR="$OUTPUT_DIR/temp_userscript"
+# --- Configuration ---
+PROJECT_ROOT="/home/clifton/code/misc/javascript/SpookyX"
+FOURX_DIR="$PROJECT_ROOT/4X"
+ORIGINAL_USERSCRIPT="$PROJECT_ROOT/SpookyX.user.js"
+OUTPUT_DIR="$PROJECT_ROOT/dist"
+OUTPUT_FILE="$OUTPUT_DIR/SpookyX-4X-enhanced.user.js"
+CSS_FILE="$FOURX_DIR/css/main.css"
 
-# Create output and temporary directories
+# --- Check for dependencies ---
+if ! command -v jq &> /dev/null; then
+    echo "Error: 'jq' is not installed. Please install it (e.g., sudo apt-get install jq or brew install jq)."
+    exit 1
+fi
+
+# --- Create output directory ---
 mkdir -p "$OUTPUT_DIR"
-mkdir -p "$TEMP_DIR"
 
-echo "Building 4X Tampermonkey User Script..."
+# --- Extract parts from the original SpookyX.user.js ---
+ORIGINAL_CONTENT=$(cat "$ORIGINAL_USERSCRIPT")
 
-# --- 1. Extract Metadata from manifest.json ---
-MANIFEST_CONTENT=$(cat manifest.json)
-NAME=$(echo "$MANIFEST_CONTENT" | grep -oP '"name":\s*"\K[^"]+')
-VERSION=$(echo "$MANIFEST_CONTENT" | grep -oP '"version":\s*"\K[^"]+')
-DESCRIPTION=$(echo "$MANIFEST_CONTENT" | grep -oP '"description":\s*"\K[^"]+')
-MATCHES=$(echo "$MANIFEST_CONTENT" | jq -r '.content_scripts[0].matches[]')
+# 1. Extract metadata block
+METADATA_BLOCK=$(awk '/\/\/ ==UserScript==/,/\/\/ ==\/UserScript==/{print}' "$ORIGINAL_USERSCRIPT")
 
-# --- 2. Construct User Script Header ---
-{
-  echo "// ==UserScript=="
-  echo "// @name         $NAME"
-  echo "// @version      $VERSION"
-  echo "// @description  $DESCRIPTION"
-  for match_pattern in $MATCHES; do
-    echo "// @match        $match_pattern"
-  done
-  echo "// @grant        GM_getValue"
-  echo "// @grant        GM_setValue"
-  echo "// @grant        GM_addStyle"
-  echo "// @run-at       document-idle"
-  echo "// ==/UserScript=="
-  echo ""
-} > "$OUTPUT_FILE"
+# 2. Extract the entire startMainScript function block
+# Find the start and end lines of the function.
+START_MAIN_FUNC_LINE=$(grep -n "function startMainScript()" "$ORIGINAL_USERSCRIPT" | head -n 1 | cut -d: -f1)
+# Find the line where startMainScript() is called, the closing brace is just before it.
+CALL_MAIN_SCRIPT_LINE=$(grep -n "startMainScript();" "$ORIGINAL_USERSCRIPT" | head -n 1 | cut -d: -f1)
+END_MAIN_FUNC_LINE=$((CALL_MAIN_SCRIPT_LINE - 1)) # The line with the closing brace '}'
 
-# --- 3. Adapt Chrome APIs for Tampermonkey (create temporary files) ---
+MAIN_SCRIPT_FUNCTION_BLOCK=$(sed -n "${START_MAIN_FUNC_LINE},${END_MAIN_FUNC_LINE}p" "$ORIGINAL_USERSCRIPT")
 
-# settings.js adaptation
-echo "Adapting settings.js..."
-sed 's/chrome.storage.local.get/GM_getValue/g; s/chrome.storage.local.set/GM_setValue/g' js/modules/settings.js > "$TEMP_DIR/settings.js"
+# 3. Extract content before startMainScript function (including jQuery fix)
+# This gets everything from the start of the file up to the line before `function startMainScript() {`
+# Then it removes the metadata block from that extracted content.
+PRE_MAIN_SCRIPT_CONTENT=$(sed -n "1,$((${START_MAIN_FUNC_LINE}-1))p" "$ORIGINAL_USERSCRIPT" | sed '/\/\/ ==UserScript==/,/\/\/ ==\/UserScript==/d')
 
-# posts.js adaptation
-echo "Adapting posts.js..."
-# Replace chrome.runtime.sendMessage for yourPosts with GM_getValue/GM_setValue
-sed -E '
-s/chrome.runtime.sendMessage\(\{action: "getYourPosts"\}, response => \{/GM_getValue("yourPosts", "[]").then(storedPosts => { const response = { yourPosts: JSON.parse(storedPosts) };/g;
-s/chrome.runtime.sendMessage\(\{action: "saveYourPosts", yourPosts: this.yourPosts\}\);/GM_setValue("yourPosts", JSON.stringify(this.yourPosts));/g
-' js/modules/posts.js > "$TEMP_DIR/posts.js"
+# 4. Extract content after startMainScript function call
+POST_MAIN_SCRIPT_CALL=$(sed -n "${CALL_MAIN_SCRIPT_LINE},\$p" "$ORIGINAL_USERSCRIPT")
 
-# content.js adaptation
-echo "Adapting content.js..."
-# Remove chrome.runtime.onMessage.addListener and related handleMessage function
-# Remove FourX.UI.openSettingsPanel() call
-# Remove FourX.handleMessage function entirely as it's for browser extension messaging
-sed -E '
-/chrome.runtime.onMessage.addListener\(FourX.handleMessage\);/d;
-/FourX.handleMessage = function\(message, sender, sendResponse\) \{/,/^        \};$/d;
-s/FourX.UI.openSettingsPanel\(\);/console.warn("4X: openSettingsPanel is not available in Tampermonkey script.");/g
-' js/content.js > "$TEMP_DIR/content.js"
+# --- Prepare 4X JavaScript modules ---
+# The order here is important for dependencies
+FOURX_JS_MODULES=(
+    "js/modules/utils.js"
+    "js/modules/settings.js"
+    "js/modules/api.js"
+    "js/modules/posts.js"
+    "js/modules/ui.js"
+    "js/modules/observer.js"
+    "js/modules/dom.js"
+    "js/modules/gallery.js"
+    "js/content.js"
+)
 
+FOURX_CONCAT_JS=""
+for JS_PATH in "${FOURX_JS_MODULES[@]}"; do
+    FILE_PATH="$FOURX_DIR/$JS_PATH"
+    if [ -f "$FILE_PATH" ]; then
+        FOURX_CONCAT_JS+="$(cat "$FILE_PATH")"$'\n'
+    else
+        echo "Warning: 4X JavaScript file not found: $FILE_PATH"
+    fi
+done
 
-# --- 4. Embed CSS ---
-echo "Embedding CSS..."
-echo "(function() {" >> "$OUTPUT_FILE"
-echo "  'use strict';" >> "$OUTPUT_FILE"
-echo "  GM_addStyle(\`" >> "$OUTPUT_FILE"
-cat css/main.css >> "$OUTPUT_FILE"
-echo "\`);" >> "$OUTPUT_FILE"
-echo "})();" >> "$OUTPUT_FILE"
-echo "" >> "$OUTPUT_FILE"
+# Wrap 4X code in an IIFE and add initialization calls
+FOURX_CODE_BLOCK="
+// --- 4X Module Integration Start ---
+(function() {
+    // Ensure window.FourX exists before modules are defined
+    window.FourX = window.FourX || {};
 
-# --- 5. Concatenate JavaScript Modules ---
-echo "Concatenating JavaScript modules..."
+    // Concatenated 4X modules
+$FOURX_CONCAT_JS
 
-# Embed external libraries first
-cat lib/jquery.min.js >> "$OUTPUT_FILE"
-cat lib/jquery.selection.js >> "$OUTPUT_FILE"
-cat lib/jquery.mousewheel.min.js >> "$OUTPUT_FILE"
-cat lib/colz.class.min.js >> "$OUTPUT_FILE"
+    // Initialize 4X modules
+    // FourX.Settings.init() is async, but in Tampermonkey context,
+    // it will load settings from localStorage in the background.
+    FourX.Settings.init();
+    FourX.Utils.init();
+    FourX.DOM.init();
+    // FourX.Sites.init(); // Not explicitly listed in 4X/manifest.json content_scripts.js
+    // FourX.Cache.init(); // Not explicitly listed in 4X/manifest.json content_scripts.js
+    FourX.UI.init();
+    FourX.Posts.init();
+    FourX.Gallery.init();
 
-# Core modules (order matters for dependencies)
-cat "$TEMP_DIR/settings.js" >> "$OUTPUT_FILE"
-cat js/modules/utils.js >> "$OUTPUT_FILE"
-cat js/modules/dom.js >> "$OUTPUT_FILE"
-cat js/modules/debug.js >> "$OUTPUT_FILE"
-cat js/modules/cache.js >> "$OUTPUT_FILE"
-cat js/modules/api.js >> "$OUTPUT_FILE"
-cat js/modules/sites.js >> "$OUTPUT_FILE"
-cat js/modules/ui.js >> "$OUTPUT_FILE"
-cat js/modules/observer.js >> "$OUTPUT_FILE"
-cat js/modules/highlight.js >> "$OUTPUT_FILE"
-cat js/modules/postProcessor.js >> "$OUTPUT_FILE"
-cat "$TEMP_DIR/posts.js" >> "$OUTPUT_FILE"
-cat js/modules/gallery.js >> "$OUTPUT_FILE"
-cat "$TEMP_DIR/content.js" >> "$OUTPUT_FILE"
+    // The FourX.applySettings function is now defined within content.js
+    // and called by FourX.init().
+    // We don't need to call it explicitly here again.
 
-# Clean up temporary files
-rm -rf "$TEMP_DIR"
+})();
+// --- 4X Module Integration End ---
+"
 
-echo "Build complete: $OUTPUT_FILE"
-echo "Please review the generated script for any further manual adjustments."
-echo "Remember to install 'jq' if you don't have it (e.g., sudo apt-get install jq or brew install jq)."
+# --- Prepare 4X CSS Injection ---
+CSS_INJECTION_BLOCK=""
+if [ -f "$CSS_FILE" ]; then
+    CSS_CONTENT=$(cat "$CSS_FILE")
+    CSS_INJECTION_BLOCK="
+// Inject 4X CSS
+if (typeof GM_addStyle !== 'undefined') {
+    GM_addStyle(\`
+$CSS_CONTENT
+    \`);
+} else {
+    // Fallback for environments without GM_addStyle
+    const style = document.createElement('style');
+    style.textContent = \`
+$CSS_CONTENT
+    \`;
+    (document.head || document.documentElement).appendChild(style);
+}
+"
+else
+    echo "Warning: 4X CSS file not found: $CSS_FILE"
+fi
+
+# --- Modify the MAIN_SCRIPT_FUNCTION_BLOCK ---
+MODIFIED_MAIN_SCRIPT_FUNCTION_BLOCK=$(echo "$MAIN_SCRIPT_FUNCTION_BLOCK" | \
+    # Insert 4X code and CSS injection right after the opening brace of startMainScript()
+    sed "s/function startMainScript() {/function startMainScript() {\n$FOURX_CODE_BLOCK\n$CSS_INJECTION_BLOCK\n/" | \
+    # Replace 'g' hotkey to use FourX.Gallery
+    sed "s/shortcut.add(\s*'g',\s*function\s*()\s*{\s*if\s*(settings.UserSettings.gallery.value)\s*{\s*galleryToggle();\s*}\s*},\s*{ disable_in_input: true }\s*);/shortcut.add('g', function () { if (settings.UserSettings.gallery.value) { FourX.Gallery.toggleGallery(); } }, { disable_in_input: true });/" | \
+    # Replace 'left' hotkey to use FourX.Gallery
+    sed "s/shortcut.add(\s*'left',\s*function\s*()\s*{\s*if\s*(settings.UserSettings.gallery.value)\s*{\s*galleryChange(\s*'left'\s*);\s*}\s*},\s*{ disable_in_input: true }\s*);/shortcut.add('left', function () { if (settings.UserSettings.gallery.value) { FourX.Gallery.prevImage(); } }, { disable_in_input: true });/" | \
+    # Replace 'right' hotkey to use FourX.Gallery
+    sed "s/shortcut.add(\s*'right',\s*function\s*()\s*{\s*if\s*(settings.UserSettings.gallery.value)\s*{\s*galleryChange(\s*'right'\s*);\s*}\s*},\s*{ disable_in_input: true }\s*);/shortcut.add('right', function () { if (settings.UserSettings.gallery.value) { FourX.Gallery.nextImage(); } }, { disable_in_input: true });/" | \
+    # Remove the original galleryToggle, galleryChange, and galleryUpdate functions as they are replaced by FourX.Gallery
+    sed '/function galleryToggle() {/,/^      }/d' | \
+    sed '/function galleryChange(direction) {/,/^      }/d' | \
+    sed '/function galleryUpdate() {/,/^      }/d' \
+)
+
+# --- Assemble the final .user.js content ---
+FINAL_USERSCRIPT_CONTENT="$METADATA_BLOCK
+$PRE_MAIN_SCRIPT_CONTENT
+$MODIFIED_MAIN_SCRIPT_FUNCTION_BLOCK
+$POST_MAIN_SCRIPT_CALL
+"
+
+# --- Write to output file ---
+echo "$FINAL_USERSCRIPT_CONTENT" > "$OUTPUT_FILE"
+
+echo "Successfully generated Tampermonkey script: $OUTPUT_FILE"
+echo "Please review the generated script for any remaining manual adjustments, especially regarding 'chrome' API calls if any were missed."

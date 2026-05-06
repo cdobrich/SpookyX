@@ -44,13 +44,13 @@
          * Load posts marked as "yours" from storage
          */
         loadYourPosts: function() {
-            chrome.runtime.sendMessage({action: "getYourPosts"}, response => {
-                if (response && response.yourPosts) {
-                    this.yourPosts = response.yourPosts;
-                    // Highlight your posts on the page
-                    this.highlightYourPosts();
-                }
-            });
+            // Use localStorage for Tampermonkey compatibility
+            const storedYourPosts = localStorage.getItem('fourxYourPosts');
+            if (storedYourPosts) {
+                this.yourPosts = JSON.parse(storedYourPosts);
+                // Highlight your posts on the page
+                this.highlightYourPosts();
+            }
         },
         
         /**
@@ -593,11 +593,8 @@
                 }
             }
             
-            // Save your posts to storage
-            chrome.runtime.sendMessage({
-                action: "saveYourPosts",
-                yourPosts: this.yourPosts
-            });
+            // Save your posts to storage (using localStorage for Tampermonkey)
+            localStorage.setItem('fourxYourPosts', JSON.stringify(this.yourPosts));
         },
         
         /**
@@ -781,4 +778,4 @@
             }
         }
     };
-})(); 
+})();
