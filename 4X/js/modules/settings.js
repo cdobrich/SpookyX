@@ -32,7 +32,10 @@
     requestTimeout: 15, // seconds
     maxRetries: 3,
     batchSize: 5,
-    batchDelay: 500
+    batchDelay: 500,
+    
+    // UserScript specific settings (will be handled by GM_ functions)
+    yourPosts: [] // Moved here for GM_storage
   };
   
   // Settings module
@@ -40,20 +43,22 @@
     // Current settings
     current: { ...defaultSettings },
     
-    // Load settings from storage
+    /**
+     * Load settings from storage (GM_getValue for Tampermonkey)
+     */
     load: function() {
       return new Promise((resolve, reject) => {
         try {
-          chrome.storage.local.get('settings', (data) => {
-            if (data && data.settings) {
-              this.current = { ...defaultSettings, ...data.settings };
-              this.logDebug('Settings loaded');
-            } else {
-              this.current = { ...defaultSettings };
-              this.logDebug('No saved settings found, using defaults');
-            }
-            resolve(this.current);
-          });
+          // Use GM_getValue for Tampermonkey compatibility
+          const storedSettings = GM_getValue('settings', null);
+          if (storedSettings) {
+            this.current = { ...defaultSettings, ...storedSettings };
+            this.logDebug('Settings loaded');
+          } else {
+            this.current = { ...defaultSettings };
+            this.logDebug('No saved settings found, using defaults');
+          }
+          resolve(this.current);
         } catch (error) {
           console.error('Error loading settings:', error);
           this.current = { ...defaultSettings };
@@ -62,14 +67,16 @@
       });
     },
     
-    // Save settings to storage
+    /**
+     * Save settings to storage (GM_setValue for Tampermonkey)
+     */
     save: function() {
       return new Promise((resolve, reject) => {
         try {
-          chrome.storage.local.set({ settings: this.current }, () => {
-            this.logDebug('Settings saved');
-            resolve(true);
-          });
+          // Use GM_setValue for Tampermonkey compatibility
+          GM_setValue('settings', this.current);
+          this.logDebug('Settings saved');
+          resolve(true);
         } catch (error) {
           console.error('Error saving settings:', error);
           reject(error);
@@ -86,6 +93,36 @@
     // Get all settings
     getAll: function() {
       return { ...this.current };
+    },
+    
+    // Get a specific setting
+    get: function(key) {
+      // Support dot notation for nested settings (e.g., 'appearance.darkMode')
+      const keys = key.split('.');
+      let value = this.current;
+      for (const k of keys) {
+        if (value && typeof value === 'object' && k in value) {
+          value = value[k];
+        } else {
+          return undefined; // Or a default value if preferred
+        }
+      }
+      return value;
+    },
+
+    // Set a specific setting
+    set: function(key, value) {
+      const keys = key.split('.');
+      let target = this.current;
+      for (let i = 0; i < keys.length - 1; i++) {
+        const k = keys[i];
+        if (!(k in target) || typeof target[k] !== 'object') {
+          target[k] = {};
+        }
+        target = target[k];
+      }
+      target[keys[keys.length - 1]] = value;
+      return this.save();
     },
     
     // Reset settings to defaults
@@ -105,4 +142,4 @@
       }
     }
   };
-})(); 
+})();
